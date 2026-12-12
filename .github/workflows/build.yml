@@ -34,40 +34,76 @@ jobs:
 
     - name: Auto Fix Kode Claude Yang Error
       run: |
-        echo "=== ISI BARIS 131 SEBELUM DI-FIX ==="
-        sed -n '125,135p' app/src/main/java/com/xrazor/booster/service/PanelWidgets.kt || true
         python3 << 'PY'
         import re, pathlib
+
+        # FIX 1: Semua hex kegedean
         for f in pathlib.Path("app").rglob("*.kt"):
             text = f.read_text(errors="ignore")
             orig = text
-            # FIX BARBAR: Semua hex 0xFFFFFFFF yang kegedean -> (0x... .toInt())
-            # Kecuali yang udah ada .toInt() atau ada L di belakangnya
-            def repl(m):
-                hexval = m.group(0)
-                # Skip kalo udah ada .toInt() setelahnya
-                return f"({hexval}.toInt())"
-            # Cari hex 8 digit yang belum di-fix
-            text = re.sub(r'(?<!\()0x[0-9A-Fa-f]{8}(?!\.toInt\(\))(?!L\b)', repl, text)
-            # Bersihin double fix: ((0x... .toInt())) -> (0x... .toInt())
-            text = text.replace('((0x', '(0x')
-            text = text.replace('.toInt()))', '.toInt())')
-            # Fix Color yang double: Color((0x... .toInt())) -> Color(0x... .toInt())
+            text = re.sub(r'(?<!\()0x[0-9A-Fa-f]{8}(?!\.toInt\(\))(?!L\b)', lambda m: f"({m.group(0)}.toInt())", text)
+            text = text.replace('((0x', '(0x').replace('.toInt()))', '.toInt())')
             text = re.sub(r'Color\(\(0x([0-9A-Fa-f]+)\.toInt\(\)\)\)', r'Color(0x\1.toInt())', text)
             if text != orig:
-                print(f"FIXED {f}")
                 f.write_text(text)
-        # FIX AnimatedVisibility lagi
-        target = pathlib.Path("app/src/main/java/com/xrazor/booster/ui/GameSpaceActivity.kt")
-        if target.exists():
-            t = target.read_text(errors="ignore")
-            if "androidx.compose.animation.AnimatedVisibility" not in t:
-                t = t.replace("AnimatedVisibility(", "androidx.compose.animation.AnimatedVisibility(")
-                target.write_text(t)
+
+        # FIX 2: PanelWidgets.kt - textSize -> fontSize
+        p = pathlib.Path("app/src/main/java/com/xrazor/booster/service/PanelWidgets.kt")
+        if p.exists():
+            t = p.read_text(errors="ignore")
+            print("=== PanelWidgets 155-170 SEBELUM ===")
+            print("\n".join(t.splitlines()[154:170]))
+            # textSize itu punya View lama, di Compose namanya fontSize
+            t = t.replace("textSize =", "fontSize =")
+            t = t.replace("textSize=", "fontSize=")
+            # maxLines kadang di Compose harusnya di Text, kalo di tempat lain hapus aja biar gak error
+            # Kita coba biarin dulu, kalo masih error kita hapus di build berikutnya
+            p.write_text(t)
+
+        # FIX 3: GameSpaceActivity.kt - AnimatedVisibility di dalam Row
+        g = pathlib.Path("app/src/main/java/com/xrazor/booster/ui/GameSpaceActivity.kt")
+        if g.exists():
+            t = g.read_text(errors="ignore")
+            print("=== GameSpace 130-150 SEBELUM ===")
+            print("\n".join(t.splitlines()[129:150]))
+            # Cara bener: Bungkus AnimatedVisibility pake Box biar receiver-nya BoxScope, bukan RowScope
+            # Kita cari AnimatedVisibility yang ada di dalam Row, terus bungkus
+            # Ganti: AnimatedVisibility( -> Box { AnimatedVisibility(
+            # Dan tutup kurungnya nanti di-fix manual pake brace counting
+            lines = t.splitlines()
+            out = []
+            i = 0
+            while i < len(lines):
+                line = lines[i]
+                if "AnimatedVisibility(" in line and "Box" not in line:
+                    indent = line[:len(line)-len(line.lstrip())]
+                    # Buka Box dulu
+                    out.append(f"{indent}Box {{")
+                    out.append(line)
+                    # Cari penutup AnimatedVisibility ini, hitung kurung
+                    # Kita hitung dari baris ini sampe kurung seimbang
+                    depth = line.count("(") - line.count(")") + line.count("{") - line.count("}")
+                    # Tambah kurung buka dari AnimatedVisibility itu sendiri
+                    j = i + 1
+                    while j < len(lines) and depth > 0:
+                        out.append(lines[j])
+                        depth += lines[j].count("(") - lines[j].count(")") + lines[j].count("{") - lines[j].count("}")
+                        j += 1
+                    # Tutup Box
+                    out.append(f"{indent}}}")
+                    i = j
+                    continue
+                else:
+                    out.append(line)
+                i += 1
+            t2 = "\n".join(out)
+            # Tambahin import Box kalo belum ada
+            if "import androidx.compose.foundation.layout.Box" not in t2:
+                t2 = t2.replace("import androidx.compose.foundation.layout.Row", "import androidx.compose.foundation.layout.Row\nimport androidx.compose.foundation.layout.Box")
+            g.write_text(t2)
+            print("FIXED GameSpaceActivity AnimatedVisibility -> dibungkus Box")
         print("Auto fix selesai")
         PY
-        echo "=== ISI BARIS 131 SETELAH DI-FIX ==="
-        sed -n '125,135p' app/src/main/java/com/xrazor/booster/service/PanelWidgets.kt || true
 
     - name: Set up JDK 17
       uses: actions/setup-java@v5
