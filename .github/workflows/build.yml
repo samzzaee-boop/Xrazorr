@@ -13,12 +13,36 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    - name: Auto Extract ZIP
+      run: |
+        ls -la
+        ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+        echo "ZIP ketemu: $ZIP_FILE"
+        if [ -n "$ZIP_FILE" ]; then
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          rm "$ZIP_FILE"
+          # Kalo isinya cuma 1 folder, pindahin isinya ke depan
+          if [ $(ls -1 extracted | wc -l) -eq 1 ] && [ -d "extracted/$(ls -1 extracted)" ]; then
+            INNER=$(ls -1 extracted)
+            echo "Pindahin isi folder $INNER ke depan"
+            mv extracted/$INNER/* . 2>/dev/null || true
+            mv extracted/$INNER/.[!.]* . 2>/dev/null || true
+            rm -rf extracted
+          else
+            mv extracted/* . 2>/dev/null || true
+            mv extracted/.[!.]* . 2>/dev/null || true
+            rm -rf extracted
+          fi
+        fi
+        echo "--- ISI REPO SETELAH EXTRACT ---"
+        ls -la
+
     - name: Set up JDK 17
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v5
       with:
         java-version: '17'
         distribution: 'temurin'
-        cache: gradle
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
