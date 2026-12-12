@@ -16,9 +16,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Unzip project
         run: |
           ZIP_FILE=$(ls *.zip | head -n 1)
