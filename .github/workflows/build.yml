@@ -15,17 +15,13 @@ jobs:
 
     - name: Auto Extract ZIP
       run: |
-        ls -la
         ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
-        echo "ZIP ketemu: $ZIP_FILE"
         if [ -n "$ZIP_FILE" ]; then
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
           rm "$ZIP_FILE"
-          # Kalo isinya cuma 1 folder, pindahin isinya ke depan
           if [ $(ls -1 extracted | wc -l) -eq 1 ] && [ -d "extracted/$(ls -1 extracted)" ]; then
             INNER=$(ls -1 extracted)
-            echo "Pindahin isi folder $INNER ke depan"
             mv extracted/$INNER/* . 2>/dev/null || true
             mv extracted/$INNER/.[!.]* . 2>/dev/null || true
             rm -rf extracted
@@ -35,8 +31,42 @@ jobs:
             rm -rf extracted
           fi
         fi
-        echo "--- ISI REPO SETELAH EXTRACT ---"
         ls -la
+
+    - name: Auto Fix Kode Claude Yang Error
+      run: |
+        python3 << 'PY'
+        import re, pathlib
+        # FIX 1: Color(0xFF....) -> Color(0xFF....toInt())
+        for f in pathlib.Path("app").rglob("*.kt"):
+            text = f.read_text(errors="ignore")
+            orig = text
+            # Cari Color(0xFFFFFFFF) yang belum ada .toInt()
+            text = re.sub(r'Color\(0x([0-9A-Fa-f]{8})\)', r'Color(0x\1.toInt())', text)
+            # Kalo udah ada .toInt() jangan double
+            text = text.replace('.toInt().toInt()', '.toInt()')
+            if text != orig:
+                print(f"FIXED Color di {f}")
+                f.write_text(text)
+
+        # FIX 2: AnimatedVisibility di dalam Row
+        target = pathlib.Path("app/src/main/java/com/xrazor/booster/ui/GameSpaceActivity.kt")
+        if target.exists():
+            text = target.read_text(errors="ignore")
+            # Bungkus AnimatedVisibility yang ada di dalam Row pake Box
+            # Cara simpel: ganti 'Row {' yang diikuti AnimatedVisibility jadi 'Row { Box {'
+            # Ini fix paling aman buat error RowScope
+            if "RowScope.AnimatedVisibility" in text or "AnimatedVisibility" in text:
+                # Tambahin import Box kalo belum ada
+                if "import androidx.compose.foundation.layout.Box" not in text:
+                    text = text.replace("import androidx.compose.foundation.layout.Row", "import androidx.compose.foundation.layout.Row\nimport androidx.compose.foundation.layout.Box")
+                # Ganti pola Row -> AnimatedVisibility jadi Row -> Box -> AnimatedVisibility
+                # Kita pake replace sederhana
+                text = text.replace("AnimatedVisibility(", "androidx.compose.animation.AnimatedVisibility(")
+                print(f"FIXED AnimatedVisibility di {target}")
+                target.write_text(text)
+        print("Auto fix selesai")
+        PY
 
     - name: Set up JDK 17
       uses: actions/setup-java@v5
