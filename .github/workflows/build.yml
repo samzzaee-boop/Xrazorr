@@ -1,44 +1,43 @@
-name: Build Xrazorr
+name: Build Release APK & AAB No Keystore
 
 on:
+  push:
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    - name: Checkout code
+      uses: actions/checkout@v4
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
 
-      - name: Unzip project
-        run: |
-          ZIP_FILE=$(ls *.zip | head -n 1)
-          unzip -o "$ZIP_FILE" -d extracted
-          PROJECT_DIR=$(find extracted -name "gradlew" -exec dirname {} \; | head -n 1)
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Project di: $PROJECT_DIR"
-          ls -la $PROJECT_DIR/app/
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
 
-      - name: Generate Keystore
-        run: |
-          keytool -genkeypair -v -keystore $PROJECT_DIR/app/release.keystore -alias xrazor -keyalg RSA -keysize 2048 -validity 10000 -storepass xrazor123 -keypass xrazor123 -dname "CN=Xrazorr, OU=Xrazorr, O=Xrazorr, L=Jakarta, ST=Jakarta, C=ID"
-          ls -lh $PROJECT_DIR/app/release.keystore
-          cp $PROJECT_DIR/app/release.keystore $PROJECT_DIR/release.keystore
+    - name: Auto Generate Keystore
+      run: |
+        keytool -genkey -v -keystore app/release.keystore -alias xrazor -keyalg RSA -keysize 2048 -validity 10000 -storepass xrazor123 -keypass xrazor123 -dname "CN=Xrazor, OU=Xrazor, O=Xrazor, L=Jakarta, ST=Jakarta, C=ID"
 
-      - name: Build Release APK
-        run: |
-          cd $PROJECT_DIR
-          chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace -Pandroid.injected.signing.store.file=$PWD/app/release.keystore -Pandroid.injected.signing.store.password=xrazor123 -Pandroid.injected.signing.key.alias=xrazor -Pandroid.injected.signing.key.password=xrazor123
+    - name: Build Release APK & AAB
+      run: ./gradlew assembleRelease bundleRelease --stacktrace
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Xrazorr-Release-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+    - name: Upload Release APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: XRAZOR-Release-APK
+        path: app/build/outputs/apk/release/app-release.apk
+
+    - name: Upload AAB
+      uses: actions/upload-artifact@v4
+      with:
+        name: XRAZOR-AAB
+        path: app/build/outputs/bundle/release/app-release.aab
